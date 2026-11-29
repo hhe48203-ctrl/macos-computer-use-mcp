@@ -10,6 +10,7 @@ English is the default language for this repository's documentation. Chinese tra
 | --- | --- |
 | [../README.md](../README.md) | positioning, requirements, MCP client setup, persistent REPL, limits |
 | [JS_API.md](JS_API.md) | the two MCP entries, `cua`/app methods, coordinates, cursor and screenshots |
+| [DIAGNOSTICS.md](DIAGNOSTICS.md) | opt-in local logs for REPL calls, native input, focus and cursor failures |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | process layering, container host broker, and security limitations |
 | [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) | current checkpoint plus the v1.0 delivery checkpoints |
 

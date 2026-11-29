@@ -56,6 +56,7 @@ struct Snapshot {
     let agentCursor=AgentCursor()
     var cursorTracksPointer=false
     var shuttingDown=false
+    var operationDiagnostics: Object?
     let allowed: Set<String>?
     let clipboardEnabled: Bool
     let foregroundEnabled: Bool
@@ -126,7 +127,14 @@ struct Snapshot {
         let a = try app(pid)
         guard let w = windows(pid: Int(pid), windowID: wid).first,
               let f = w["frame"] as? Object else { throw BridgeError("WINDOW_GONE", "No window with this windowId and pid. Call cu_windows again.") }
+        if operationDiagnostics != nil {
+            operationDiagnostics?["target"] = ["pid": Int(pid), "windowId": wid, "bundleId": a.bundleIdentifier ?? "", "frame": f] as Object
+        }
         return (a, w, CGRect(x: number(f, "x"), y: number(f, "y"), width: number(f, "width"), height: number(f, "height")))
+    }
+    func noteDispatch(_ route: String? = nil) {
+        operationDiagnostics?["dispatchAttempted"] = true
+        if let route { operationDiagnostics?["route"] = route }
     }
     func matchesAXWindowFrame(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX-b.minX) < 3 && abs(a.minY-b.minY) < 3 && abs(a.width-b.width) < 3 && abs(a.height-b.height) < 3
@@ -179,6 +187,7 @@ struct Snapshot {
         var t = try target(p)
         guard t.1["onScreen"] as? Bool == true else { throw BridgeError("WINDOW_NOT_VISIBLE", "Restore the window on the active desktop before input") }
         let ax = try axWindow(t.0.processIdentifier, t.2)
+        noteDispatch("foreground-focus")
         _ = AXUIElementPerformAction(ax, kAXRaiseAction as CFString)
         _ = AXUIElementSetAttributeValue(ax, kAXMainAttribute as CFString, kCFBooleanTrue)
         t.0.activate(options: [])
@@ -546,7 +555,7 @@ struct Snapshot {
             let semanticFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
             let r = try ref(p)
             let inputObservation=backgroundMode ? try BackgroundFocusObservation(targetPID:r.pid, expectedForegroundPID:backgroundWitnessPID):nil
-            defer {inputObservation?.stop()}
+            defer { finishDiagnosticObservation(inputObservation) }
             guard r.scope == "window", let value = attr(r.element, kAXValueAttribute) as? String else { throw BridgeError("NOT_TEXT", "Element has no editable text value") }
             let text = try string(p, "text")
             let full = value as NSString; var matches: [NSRange] = []; var start = 0
@@ -572,6 +581,7 @@ struct Snapshot {
                 try inputObservation.validate()
                 try assertBackgroundIsolation(r.pid,r.windowID,semanticOrder,semanticFront)
             }
+            noteDispatch("ax-selection")
             try axCheck(AXUIElementSetAttributeValue(r.element, kAXFocusedAttribute as CFString, kCFBooleanTrue), "Focus text element")
             guard let encoded = AXValueCreate(.cfRange, &range) else { throw BridgeError("AX_ERROR", "Could not encode text range") }
             try axCheck(AXUIElementSetAttributeValue(r.element, kAXSelectedTextRangeAttribute as CFString, encoded), "Select text")
@@ -589,7 +599,7 @@ struct Snapshot {
             let r = try ref(p); let action = try string(p, "action")
             let inputObservation=backgroundMode ? try BackgroundFocusObservation(targetPID:r.pid, expectedForegroundPID:backgroundWitnessPID):nil
             var valueWrite: (before: String, requested: String)?
-            defer {inputObservation?.stop()}
+            defer { finishDiagnosticObservation(inputObservation) }
             if r.scope == "menu", backgroundMode { throw BridgeError("BACKGROUND_MENU_UNSUPPORTED", "Global application menus can interfere with the foreground session. Use explicit foreground mode only when authorized.") }
             if action == "scrollToVisible" {
                 var available: CFArray?
@@ -622,13 +632,16 @@ struct Snapshot {
                 if backgroundMode, let before = attr(r.element, kAXValueAttribute) as? String {
                     valueWrite = (before, value)
                 }
+                noteDispatch("ax-action")
                 try axCheck(AXUIElementSetAttributeValue(r.element, kAXValueAttribute as CFString, value as CFString), "Set value")
             } else if action == "focus" {
                 if !backgroundMode { _ = try await focus(["pid": Int(r.pid), "windowId": Int(r.windowID)]) }
+                noteDispatch("ax-action")
                 try axCheck(AXUIElementSetAttributeValue(r.element, kAXFocusedAttribute as CFString, kCFBooleanTrue), "Focus element")
             } else {
                 let actions = ["press": kAXPressAction, "showMenu": kAXShowMenuAction, "increment": kAXIncrementAction, "decrement": kAXDecrementAction, "confirm": kAXConfirmAction, "scrollToVisible": "AXScrollToVisible"]
                 guard let name = actions[action] else { throw BridgeError("INVALID_ARGUMENT", "Unsupported AX action") }
+                noteDispatch("ax-action")
                 try axCheck(AXUIElementPerformAction(r.element, name as CFString), action)
                 if action == "press" {agentCursor.pulse()}
             }
@@ -758,6 +771,7 @@ DispatchQueue.global(qos: .userInitiated).async {
                 guard let data = line.data(using: .utf8), let request = try JSONSerialization.jsonObject(with: data) as? Object else { throw BridgeError("INVALID_REQUEST", "Expected a JSON object") }
                 response["id"] = request["id"] ?? NSNull()
                 let method = try string(request, "method")
+                if request["diagnostics"] as? Bool == true { desktop.operationDiagnostics = ["dispatchAttempted": false, "helperPID": Int(getpid())] }
                 let result = try await desktop.handle(method, request["params"] as? Object ?? [:])
                 // Allow the receiving app's event loop to consume ordinary input.
                 // This is bounded delivery grace, not a claim that async UI/network work settled.
@@ -767,6 +781,13 @@ DispatchQueue.global(qos: .userInitiated).async {
                 response["result"] = result
             } catch let e as BridgeError { response["error"] = ["code": e.code, "message": e.message] }
             catch { response["error"] = ["code": "NATIVE_ERROR", "message": error.localizedDescription] }
+            if var diagnostics = desktop.operationDiagnostics {
+                let cursor = desktop.agentCursor.state
+                let keys = ["enabled", "visible", "moving", "targetPID", "targetWindowId", "occluderCount", "relative", "sequence", "visibilityMode", "visibilityReason"]
+                diagnostics["cursor"] = cursor.filter { keys.contains($0.key) }
+                if JSONSerialization.isValidJSONObject(diagnostics) { response["diagnostics"] = diagnostics }
+                desktop.operationDiagnostics = nil
+            }
             do {
                 let data = try JSONSerialization.data(withJSONObject: response, options: [.sortedKeys])
                 FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))

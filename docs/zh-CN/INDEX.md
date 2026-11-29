@@ -10,6 +10,7 @@
 | --- | --- |
 | [../README.md](../../README.md) | 定位、环境要求、MCP 客户端、持久 REPL、限制 |
 | [JS_API.md](JS_API.md) | 两个 MCP 入口、`cua`/应用方法、坐标、光标与截图 |
+| [DIAGNOSTICS.md](DIAGNOSTICS.md) | 可按需启用的本地日志，记录 REPL、原生输入、焦点和光标异常 |
 | [ARCHITECTURE.md](../ARCHITECTURE.md) | 进程分层、容器宿主机 broker 与安全局限（仅英文） |
 | [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) | 当前检查点、剩余工作与 v1.0 交付检查点 |
 

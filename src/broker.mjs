@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { Bridge, NativeError } from './bridge.mjs';
+import { createDiagnostics, traceNative } from './diagnostics.mjs';
 import { tools } from './tools.mjs';
 import * as protocol from './broker-protocol.mjs';
 
@@ -44,9 +45,9 @@ export function createPolicy({ deny = [] } = {}) {
  */
 export class HostBroker {
   constructor({ token, bridge = new Bridge(), host = '127.0.0.1', port = 0, policy = createPolicy(), heartbeatMs = 2000, leaseMs = 10000,
-    authTimeoutMs = 3000, maxFrameBytes = 2 * 1024 * 1024, maxHandshakes = 8, log = () => {} } = {}) {
+    authTimeoutMs = 3000, maxFrameBytes = 2 * 1024 * 1024, maxHandshakes = 8, log = () => {}, diagnostics = createDiagnostics({ component: 'broker' }) } = {}) {
     if (!protocol.validToken(token)) throw fault('BROKER_CONFIG', 'Broker token must be 32 to 512 characters');
-    Object.assign(this, { token, bridge, host, port, policy, heartbeatMs, leaseMs, authTimeoutMs, maxFrameBytes, maxHandshakes, log });
+    Object.assign(this, { token, bridge, host, port, policy, heartbeatMs, leaseMs, authTimeoutMs, maxFrameBytes, maxHandshakes, log, diagnostics });
     this.active = null;
     this.handshakes = new Set();
     this.connections = new Set();
@@ -65,6 +66,7 @@ export class HostBroker {
         this.lease = setInterval(() => this.#expire(), Math.max(50, Math.min(this.heartbeatMs, this.leaseMs / 2)));
         this.lease.unref();
         const { address, port } = this.server.address();
+        this.diagnostics?.record('service.start', { transport: 'host-broker', heartbeatMs: this.heartbeatMs, leaseMs: this.leaseMs });
         resolve({ host: address, port });
       });
     });
@@ -82,6 +84,7 @@ export class HostBroker {
     await this.bridge.retiring;
     for (const connection of this.connections) connection.socket.destroy();
     await stopped;
+    this.diagnostics?.close();
   }
   #accept(socket) {
     if (this.closed || this.handshakes.size >= this.maxHandshakes) { socket.destroy(); return; }
@@ -147,6 +150,7 @@ export class HostBroker {
     connection.session = session;
     this.active = session;
     this.log(`session ${session.id} started`);
+    this.diagnostics?.record('broker.session.start', { session: session.id });
     this.#send(session, { type: 'ready', version: protocol.protocolVersion, session: session.id, heartbeatMs: this.heartbeatMs, leaseMs: this.leaseMs,
       proof: protocol.proof(this.token, 'broker', connection.nonce, message.nonce) });
     return true;
@@ -158,11 +162,15 @@ export class HostBroker {
     session.lastId = id;
     let checked;
     try { checked = this.policy.check(method, params); }
-    catch (error) { this.#send(session, { id, error: protocol.wireError(error) }); return; }
+    catch (error) {
+      this.diagnostics?.record('broker.request.rejected', { session: session.id, requestId: id, errorCode: error.code });
+      this.#send(session, { id, error: protocol.wireError(error) }); return;
+    }
     session.pending = id;
     const generation = this.bridge.generation;
     try {
-      const result = await this.bridge.request(method, checked, { signal: session.controller.signal });
+      const result = await traceNative(this.diagnostics, { session: session.id, requestId: id, generation }, method, checked,
+        options => this.bridge.request(method, checked, { ...options, signal: session.controller.signal }));
       if (!session.revoked) this.#send(session, { id, result });
     } catch (error) {
       if (session.revoked) return;
@@ -180,6 +188,7 @@ export class HostBroker {
     session.revoked = true;
     if (this.active === session) this.active = null;
     this.log(`session ${session.id} revoked: ${error.code}`);
+    this.diagnostics?.record('broker.session.end', { session: session.id, errorCode: error.code });
     // The session owns the helper. Stopping it retires in-flight native work and its AX references.
     this.bridge.stop(error);
     session.controller.abort();

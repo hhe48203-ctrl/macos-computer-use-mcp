@@ -112,6 +112,10 @@ struct HeldBackgroundMouse {
 }
 
 @MainActor extension Desktop {
+    func finishDiagnosticObservation(_ observation: BackgroundFocusObservation?) {
+        observation?.stop()
+        operationDiagnostics?["focus"] = observation?.json
+    }
     func backgroundSource() throws -> CGEventSource {
         guard let source = CGEventSource(stateID: .privateState) else { throw BridgeError("EVENT_FAILED", "Could not create isolated event source") }
         source.localEventsSuppressionInterval = 0
@@ -129,6 +133,7 @@ struct HeldBackgroundMouse {
         setter(event, CGPoint(x: point.x-frame.minX, y: point.y-frame.minY))
         if let delivery {try delivery.prepare(event)}
         else {event.setIntegerValueField(.eventSourceUserData,value:0x43554247)}
+        noteDispatch()
         event.postToPid(pid)
     }
     func backgroundMouse(_ kind: CGEventType, _ at: CGPoint, _ button: CGMouseButton, _ count: Int, _ pid: pid_t, _ wid: CGWindowID, _ frame: CGRect,_ delivery:BackgroundPointerDelivery?=nil,_ modifiers:CGEventFlags?=nil) throws {
@@ -270,6 +275,7 @@ struct HeldBackgroundMouse {
             if useSelectedText, selection.location != 0 || selection.length != ns.length {
                 var all = CFRange(location: 0, length: ns.length)
                 guard let encoded = AXValueCreate(.cfRange, &all) else { throw BridgeError("AX_ERROR", "Could not encode full selection") }
+                noteDispatch("ax-text")
                 try axCheck(AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, encoded), "Select full text")
                 guard let current = attr(element, kAXSelectedTextRangeAttribute), CFGetTypeID(current) == AXValueGetTypeID(),
                       AXValueGetValue(current as! AXValue, .cfRange, &selection), selection.location == 0, selection.length == ns.length,
@@ -284,10 +290,12 @@ struct HeldBackgroundMouse {
         let mechanism: String
         if useSelectedText {
             mechanism = "AXSelectedText insertion"
+            noteDispatch("ax-text")
             try axCheck(AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString), "Background text insertion")
         } else {
             guard valueSettable.boolValue else { throw BridgeError("BACKGROUND_TEXT_UNSUPPORTED", "Neither AXSelectedText nor AXValue is writable; use an app-specific integration. No foreground fallback was attempted.") }
             mechanism = "AXValue insertion"
+            noteDispatch("ax-text")
             try axCheck(AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, expected as CFString), "Background text insertion")
         }
         for _ in 0..<10 {
@@ -311,6 +319,7 @@ struct HeldBackgroundMouse {
             if !SystemInputFocus.publicAPIOnly { event.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(wid)) }
             event.setIntegerValueField(.eventSourceUserData, value: 0x43554247)
             event.timestamp = DispatchTime.now().uptimeNanoseconds
+            noteDispatch()
             event.postToPid(pid)
         }
     }
@@ -509,6 +518,7 @@ struct HeldBackgroundMouse {
                 _ = AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &settable)
                 if settable.boolValue {
                     var all = CFRange(location:0,length:(value as NSString).length)
+                    noteDispatch("ax-key-selection")
                     try axCheck(AXUIElementSetAttributeValue(element,kAXSelectedTextRangeAttribute as CFString,AXValueCreate(.cfRange,&all)!),"Background select all")
                     if let encoded = attr(element,kAXSelectedTextRangeAttribute), CFGetTypeID(encoded) == AXValueGetTypeID() {
                         var actual = CFRange()
@@ -528,6 +538,7 @@ struct HeldBackgroundMouse {
             event.setIntegerValueField(.eventSourceUserData,value:0x43554247)
         }
         heldBackgroundKey=(pid,up);defer{releaseBackgroundKey()}
+        noteDispatch("process-key")
         down.postToPid(pid)
         let started=ProcessInfo.processInfo.systemUptime
         try await waitInputHold(p,frame,observation,number(p,"durationMs"))
@@ -704,6 +715,7 @@ struct HeldBackgroundMouse {
         guard !attachedSheet() else {
             throw BridgeError("BACKGROUND_SHEET_PRESENT", "Handle the attached dialog before selecting a table row. No selection was sent.")
         }
+        noteDispatch("ax-table")
         try axCheck(AXUIElementSetAttributeValue(selection.table, kAXSelectedRowsAttribute as CFString, [selection.row] as CFArray),
                     "Background table row selection")
         for _ in 0..<15 {
@@ -742,6 +754,7 @@ struct HeldBackgroundMouse {
         }
         let result: Object = ["ok": true, "mode": "background", "method": "AXSelectedChildren", "verified": true]
         if CFEqual(selected[0], tab) { return result }
+        noteDispatch("ax-tab")
         try axCheck(AXUIElementSetAttributeValue(group, kAXSelectedChildrenAttribute as CFString, [tab] as CFArray),
                     "Background tab selection")
         for _ in 0..<15 {
@@ -766,15 +779,23 @@ struct HeldBackgroundMouse {
 
     func requireBackgroundPointerButtons(_ application: NSRunningApplication) throws {
         guard application.bundleIdentifier != "com.google.Chrome" else {
+            operationDiagnostics?["route"] = "chrome-pointer-refused"
             throw BridgeError("BACKGROUND_CHROME_POINTER_UNSUPPORTED", "Chrome can raise its window when it receives background mouse-button events. No input was sent. For a click, observe the actual control and use its current AX index with strategy:ax.")
         }
     }
 
     func assertBackgroundIsolation(_ pid:pid_t,_ wid:CGWindowID,_ orderBefore:NormalWindowOrder,_ foregroundBefore:pid_t?) throws {
-        if foregroundBefore != pid, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+        let foregroundAfter = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if foregroundBefore != pid, foregroundAfter == pid {
+            operationDiagnostics?["order"] = ["beforeForegroundPID": Int(foregroundBefore ?? 0), "afterForegroundPID": Int(pid)]
             throw BridgeError("BACKGROUND_APP_ACTIVATED", "The target app became foreground during a background action. Input may already have taken effect. Pause input, re-observe, and confirm the target is in the background before resuming background work.")
         }
         let orderAfter = backgroundWindowOrder()
+        if operationDiagnostics != nil {
+            operationDiagnostics?["order"] = ["beforeIndex": orderBefore.firstIndex { $0.id == Int(wid) } ?? -1,
+                "afterIndex": orderAfter.firstIndex { $0.id == Int(wid) } ?? -1,
+                "beforeForegroundPID": Int(foregroundBefore ?? 0), "afterForegroundPID": Int(foregroundAfter ?? 0)]
+        }
         switch backgroundWindowCrossing(pid: pid, windowId: Int(wid), before: orderBefore, after: orderAfter) {
         case .existingWindow:
             throw BridgeError("BACKGROUND_WINDOW_REORDERED", "An existing target window crossed another application's window. Observe before retrying.")
@@ -808,6 +829,10 @@ struct HeldBackgroundMouse {
         }
         let orderBefore = backgroundWindowOrder()
         let foregroundBefore = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if operationDiagnostics != nil {
+            operationDiagnostics?["order"] = ["beforeIndex": orderBefore.firstIndex { $0.id == Int(wid) } ?? -1,
+                "beforeForegroundPID": Int(foregroundBefore ?? 0)]
+        }
         if method == "click" {
             try await checkGnuCashToolbar(application, p, frame, try point(p, frame))
         }
@@ -829,7 +854,7 @@ struct HeldBackgroundMouse {
         }
         let inputObservation=try BackgroundFocusObservation(targetPID:pid, scopedInput:scopedInput,
                                                            expectedForegroundPID:backgroundWitnessPID)
-        defer {inputObservation.stop()}
+        defer { finishDiagnosticObservation(inputObservation) }
         var pointerDelivery:BackgroundPointerDelivery?
         var appKitSession:ScopedAppKitFocus?
         defer {
@@ -871,6 +896,7 @@ struct HeldBackgroundMouse {
                         throw BridgeError("STALE_ELEMENT", "The press target changed during cursor approach. Observe it before clicking.")
                     }
                 }
+                noteDispatch("ax-press")
                 try axCheck(AXUIElementPerformAction(element,kAXPressAction as CFString),"Background press")
                 agentCursor.update(pid:pid,windowID:wid,frame:frame,point:point,activity:"click",activate:true)
                 result = ["ok":true,"mode":"background","method":"AXPress","verificationRequired":true]
@@ -908,6 +934,7 @@ struct HeldBackgroundMouse {
             guard !SystemInputFocus.publicAPIOnly else {
                 throw BridgeError("BACKGROUND_PUBLIC_API_UNSUPPORTED", "No semantic background click is available here. Public-API-only mode disables the raw pointer route. No input was sent.")
             }
+            operationDiagnostics?["route"] = "pointer-click"
             try await agentCursor.move(pid:pid,windowID:wid,frame:frame,point:point,activity:"click")
             pointerDelivery=try BackgroundPointerDelivery(pid:pid,windowID:wid)
             appKitSession=try await prepareScopedAppKitFocus(pid,wid,frame,pointerDelivery!,inputObservation)
@@ -931,6 +958,7 @@ struct HeldBackgroundMouse {
             }
             result = ["ok":true,"mode":"background","method":"window-scoped CGEvent.postToPid","verificationRequired":true]
         case "scroll":
+            operationDiagnostics?["route"] = "pointer-scroll"
             let at = try point(["x":p["x"] ?? frame.width/2,"y":p["y"] ?? frame.height/2],frame)
             try await agentCursor.move(pid:pid,windowID:wid,frame:frame,point:at,activity:"scroll")
             try inputObservation.validate();try assertBackgroundIsolation(pid,wid,orderBefore,foregroundBefore)
@@ -939,6 +967,7 @@ struct HeldBackgroundMouse {
             agentCursor.update(pid:pid,windowID:wid,frame:frame,point:at,activity:"scroll")
             result = ["ok":true,"mode":"background","method":"window-scoped CGEvent.postToPid","verificationRequired":true]
         case "drag":
+            operationDiagnostics?["route"] = "pointer-drag"
             let from = try point(p,frame,"fromX","fromY"); let to = try point(p,frame,"toX","toY")
             let duration = min(2,max(0.1,number(p,"duration",0.4)))
             // A popup can enter native menu tracking on the initial mouse-down.
@@ -975,6 +1004,7 @@ struct HeldBackgroundMouse {
             result=["ok":true,"mode":"background","method":"window-scoped CGEvent.postToPid","verificationRequired":true]
         case "type_text":
             let strategy=p["strategy"] as? String ?? "auto"
+            operationDiagnostics?["route"] = p["visualCheck"] != nil ? "visual-text" : strategy == "event" ? "unicode-event" : "ax-text"
             guard ["auto","ax","event"].contains(strategy) else {throw BridgeError("INVALID_ARGUMENT","Unknown text strategy")}
             if p["replaceAll"] != nil, (strategy == "event" || p["elementId"] == nil || !(p["replaceAll"] is String)) {
                 throw BridgeError("INVALID_ARGUMENT", "replaceAll requires an exact background AX text target and the observed text.")
@@ -997,6 +1027,7 @@ struct HeldBackgroundMouse {
             try inputObservation.validate();try assertBackgroundIsolation(pid,wid,orderBefore,foregroundBefore)
             result=strategy == "event" ? try await insertBackgroundEventText(p,pid,wid,frame,inputObservation):try await insertBackgroundText(p,pid,wid,frame,expectedElement:textElement)
         case "key":
+            operationDiagnostics?["route"] = "process-key"
             let normalized=(p["key"] as? String ?? "").lowercased().replacingOccurrences(of:" ",with:"")
             let semanticSelectAll=p["durationMs"] == nil && (p["strategy"] as? String ?? "auto") == "auto" && ["cmd+a","command+a","meta+a","super+a"].contains(normalized)
             if let focused=attr(AXUIElementCreateApplication(pid),kAXFocusedUIElementAttribute),CFGetTypeID(focused)==AXUIElementGetTypeID() {

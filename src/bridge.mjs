@@ -42,6 +42,7 @@ export class Bridge extends EventEmitter {
       if (!pending || pending.id !== response.id) { this.stop(new NativeError('INVALID_NATIVE_RESPONSE', 'Native response ID mismatch')); return; }
       this.pending = null;
       clearTimeout(pending.timer);
+      pending.onDiagnostics?.(response.diagnostics);
       if (response.error) pending.reject(new NativeError(response.error.code, response.error.message));
       else if (response.result && typeof response.result === 'object') pending.resolve(response.result);
       else pending.reject(new NativeError('INVALID_NATIVE_RESPONSE', 'Native response has no result'));
@@ -75,7 +76,7 @@ export class Bridge extends EventEmitter {
       });
     }
   }
-  request(method, params = {}, { signal } = {}) {
+  request(method, params = {}, { signal, onDiagnostics } = {}) {
     const generation = this.generation;
     const run = async () => {
       await this.retiring;
@@ -88,9 +89,9 @@ export class Bridge extends EventEmitter {
         const abort = () => this.stop(new NativeError('CANCELLED', 'Cancelled; native helper stopped. Action may have partially completed. Observe before retrying.'));
         const done = (fn, value) => { signal?.removeEventListener('abort', abort); fn(value); };
         const timer = setTimeout(() => this.stop(new NativeError('NATIVE_TIMEOUT', 'Native operation timed out; helper stopped. Action may have partially completed. Observe before retrying.')), this.timeoutMs);
-        this.pending = { id, timer, resolve: value => done(resolve, value), reject: error => done(reject, error) };
+        this.pending = { id, timer, onDiagnostics, resolve: value => done(resolve, value), reject: error => done(reject, error) };
         signal?.addEventListener('abort', abort, { once: true });
-        this.child.stdin.write(JSON.stringify({ id, method, params }) + '\n');
+        this.child.stdin.write(JSON.stringify({ id, method, params, ...(onDiagnostics ? { diagnostics: true } : {}) }) + '\n');
       });
     };
     const result = this.queue.then(run);
