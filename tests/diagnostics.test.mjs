@@ -87,11 +87,15 @@ test('snapshots keep only references and capture metadata', async t => {
   const snapshotId = '550e8400-e29b-41d4-a716-446655440000';
   const result = { snapshotId, nodes: [{ value: 'PRIVATE_AX_CONTENT' }], screenshot: { width: 10, height: 20, data: 'PRIVATE_IMAGE_DATA' } };
   try {
-    assert.equal(await traceNative(log, {}, 'snapshot', { pid: 1, windowId: 2, screenshot: true }, () => Promise.resolve(result)), result);
+    assert.equal(await traceNative(log, {}, 'snapshot', { pid: 1, windowId: 2, screenshot: true }, ({ onDiagnostics }) => {
+      onDiagnostics({ rendererAccessibility: 'ready', rawRendererTree: 'PRIVATE_RENDERER_CONTENT' });
+      return Promise.resolve(result);
+    }), result);
   } finally { log.close(); }
   const finish = readLogs(path).find(row => row.event === 'operation.finish');
   assert.equal(finish.response.snapshotId, snapshotId);
   assert.equal(finish.response.nodeCount, 1);
+  assert.equal(finish.response.rendererAccessibility, 'ready');
   assert.deepEqual(finish.response.screenshot, { width: 10, height: 20 });
   assert.doesNotMatch(JSON.stringify(finish), /PRIVATE_/);
 });

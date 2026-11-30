@@ -17,6 +17,7 @@ const buttons = choices('left middle right');
 const actions = choices('press focus setValue showMenu increment decrement confirm scrollToVisible');
 const specialKeys = choices('up down left right tab enter return escape esc space home end pageup pagedown backspace delete');
 const visibilityModes = choices('target always');
+const rendererStates = choices('requested unavailable ready');
 const value = (candidate, options) => options.has(candidate) ? candidate : undefined;
 const number = candidate => Number.isFinite(candidate) ? candidate : undefined;
 const flag = candidate => typeof candidate === 'boolean' ? candidate : undefined;
@@ -108,6 +109,7 @@ function responseDetails(result, native) {
   const frame = native?.target?.frame;
   return {
     helperPID: number(native?.helperPID),
+    rendererAccessibility: value(native?.rendererAccessibility, rendererStates),
     route: value(native?.route, routes),
     dispatchAttempted: flag(native?.dispatchAttempted),
     target: native?.target ? {

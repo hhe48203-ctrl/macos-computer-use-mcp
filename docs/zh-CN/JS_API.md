@@ -170,6 +170,8 @@ await cua.getScreenshot({
 
 Google Chrome 和 Discord 的后台点击通过 AX 动作完成。如果自动点击没有对应的语义动作，或请求显式要求指针点击或拖动，helper 会在发送鼠标按键事件前返回 `BACKGROUND_CHROME_POINTER_UNSUPPORTED` 或 `BACKGROUND_DISCORD_POINTER_UNSUPPORTED`。优先使用最新 AX 快照中的索引调用 `click(index,{strategy:'ax'})`。控件公开 `AXScrollToVisible` 时，可用 `performSecondaryAction(index,'scrollToVisible')` 将它滚动到可见区域。
 
+Discord 初次完整观察仅返回原生窗口框架时，helper 会通过 Electron 文档公开的 `AXManualAccessibility` 属性请求渲染器辅助功能树，并核验同一个窗口后刷新观察。该请求使用现有的 macOS 辅助功能授权。如果渲染器仍在加载控件，选频道前请再观察一次。 [Electron 辅助功能文档](https://www.electronjs.org/docs/latest/tutorial/accessibility#within-third-party-software)
+
 启动服务时设置 `CU_PUBLIC_API_ONLY=1`，将驱动限制在有文档的 macOS API。后台点击需要 AX 语义路径。后台指针事件和实验性 AppKit 准备返回 `BACKGROUND_PUBLIC_API_UNSUPPORTED`。显式后台 `showMenu` 会在投递前拒绝，因为原生菜单可能干扰前台会话。进程定向按键要求目标窗口与应用内 AX 焦点一致。驱动采样前台应用和系统 AX 焦点，此模式无法查询实际键盘接收进程，因此 `keyboardFocusResolved` 为 `false`。
 
 未内部激活的AppKit应用可能忽略原生CMD+A/菜单快捷键和文本拖选。优先用 `pressKey('CMD+A')`、`selectText(...)`、`click(index)` 的语义等价操作，不在失败后自动激活重试。可选激活路径会在系统焦点仍属别处时激活后台文本输入上下文。[输入隔离调查](INPUT_ISOLATION.md)记录了因果追踪、原版AX Raise及边界；新增的单人并用对照已获接受，不外推到实验长按。

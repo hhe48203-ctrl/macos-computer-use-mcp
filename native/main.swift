@@ -57,6 +57,7 @@ struct Snapshot {
     var cursorTracksPointer=false
     var shuttingDown=false
     var operationDiagnostics: Object?
+    var lastDiscordAXRequest: (pid: pid_t, launch: Date?, time: TimeInterval)?
     let allowed: Set<String>?
     let clipboardEnabled: Bool
     let foregroundEnabled: Bool
@@ -254,7 +255,7 @@ struct Snapshot {
         let maxDepth = min(30, max(1, Int(number(p, "maxDepth", 16))))
         var nodes: [Object] = []; var refs: [String: ElementRef] = [:]; var visited: [CFHashCode: [AXUIElement]] = [:]
         var truncated = false
-        let start = Date()
+        var start = Date()
         func visit(_ e: AXUIElement, _ parent: String?, _ depth: Int, _ scope: String = "window") {
             if nodes.count >= maxNodes || depth > maxDepth || Date().timeIntervalSince(start) > 5 { truncated = true; return }
             let hash = CFHash(e)
@@ -295,6 +296,31 @@ struct Snapshot {
             }
         }
         visit(win, nil, 0)
+        if a.bundleIdentifier == "com.hnc.Discord", nodes.first?["subrole"] as? String == kAXStandardWindowSubrole,
+           !truncated, !nodes.contains(where: { $0["role"] as? String == "AXWebArea" }) {
+            let now = ProcessInfo.processInfo.systemUptime
+            let previous = lastDiscordAXRequest
+            if previous?.pid != a.processIdentifier || previous?.launch != a.launchDate || now - (previous?.time ?? 0) >= 3 {
+                lastDiscordAXRequest = (a.processIdentifier, a.launchDate, now)
+                // Electron documents this app-level request for third-party AX clients.
+                let root = AXUIElementCreateApplication(a.processIdentifier)
+                let requested = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+                operationDiagnostics?["rendererAccessibility"] = requested == .success ? "requested" : "unavailable"
+                if requested == .success {
+                    try await Task.sleep(nanoseconds: 180_000_000)
+                    // Revalidate the same window and use only the refreshed tree and references.
+                    let (_, _, currentFrame) = try target(p)
+                    guard currentFrame == frame else { throw BridgeError("WINDOW_MOVED", "The target window moved during accessibility discovery. Observe again.") }
+                    let refreshed = try axWindow(a.processIdentifier, frame)
+                    nodes.removeAll(keepingCapacity: true)
+                    refs.removeAll(keepingCapacity: true)
+                    visited.removeAll(keepingCapacity: true)
+                    start = Date()
+                    visit(refreshed, nil, 0)
+                    if nodes.contains(where: { $0["role"] as? String == "AXWebArea" }) { operationDiagnostics?["rendererAccessibility"] = "ready" }
+                }
+            }
+        }
         if p["includeMenuBar"] as? Bool == true, let menu = attr(AXUIElementCreateApplication(a.processIdentifier), kAXMenuBarAttribute), CFGetTypeID(menu) == AXUIElementGetTypeID() {
             visit(menu as! AXUIElement, nil, 0, "menu")
         }
