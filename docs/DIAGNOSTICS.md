@@ -21,7 +21,7 @@ Each process has a versioned JSONL file and a unique `run` ID. `sequence` orders
 | Native details in `operation.finish` | Selected input route, whether a dispatch was attempted, sampled before/after focus and window order, and cursor visibility when available |
 | `broker.session.start`, `broker.session.end`, `broker.request.rejected` | Broker session correlation, revocation reason and rejected request IDs |
 
-For a window raising or cursor issue, find the matching operation error and inspect `response.route`, `dispatchAttempted`, `order`, `focus` and `cursor`. An attempted dispatch can have failed or partially taken effect. Re-observe before replaying any action. Timeouts and lost connections can leave a start or finish record without a native reply. Older helpers can omit native detail while request and outcome logging still works.
+For a window raising or cursor issue, find the matching `operation.finish` and inspect `response.route`, `dispatchAttempted`, `order`, `focus` and `cursor`. `order.crossing` records an observed crossing even if the operation succeeded or the original stacking returned later. An attempted dispatch can have failed or partially taken effect. Re-observe before replaying any action. Timeouts and lost connections can leave a start or finish record without a native reply. Older helpers can omit native detail while request and outcome logging still works.
 
 ```sh
 jq -c 'select(.event == "operation.finish" and .outcome == "error")' /path/to/run.jsonl

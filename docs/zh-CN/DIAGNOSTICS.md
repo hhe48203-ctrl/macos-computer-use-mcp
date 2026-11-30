@@ -21,7 +21,7 @@ CU_DIAGNOSTIC_LOG_DIR="$HOME/Library/Logs/macos-computer-use-mcp" npm start
 | `operation.finish` 的原生详情 | 选定输入路径、是否尝试投递、操作前后的焦点采样和窗口顺序、可用时的光标可见性 |
 | `broker.session.start`、`broker.session.end`、`broker.request.rejected` | broker 会话关联、撤销原因和被拒绝的请求 ID |
 
-排查窗口升层或光标问题时，找到对应的操作错误，查看 `response.route`、`dispatchAttempted`、`order`、`focus` 和 `cursor`。尝试投递的动作可能失败或部分生效，重试前应重新观察。超时或断连时，开始或结束记录可能缺少原生回复。旧版 helper 可能缺少原生诊断详情，请求及结果仍能记录。
+排查窗口升层或光标问题时，找到对应的 `operation.finish`，查看 `response.route`、`dispatchAttempted`、`order`、`focus` 和 `cursor`。即使操作成功或窗口随后恢复了原有层级，`order.crossing` 也会记录检测到的升层。尝试投递的动作可能失败或部分生效，重试前应重新观察。超时或断连时，开始或结束记录可能缺少原生回复。旧版 helper 可能缺少原生诊断详情，请求及结果仍能记录。
 
 ```sh
 jq -c 'select(.event == "operation.finish" and .outcome == "error")' /path/to/run.jsonl

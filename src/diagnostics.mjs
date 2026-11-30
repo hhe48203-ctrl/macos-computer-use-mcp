@@ -18,6 +18,7 @@ const actions = choices('press focus setValue showMenu increment decrement confi
 const specialKeys = choices('up down left right tab enter return escape esc space home end pageup pagedown backspace delete');
 const visibilityModes = choices('target always');
 const rendererStates = choices('requested unavailable ready');
+const windowCrossings = choices('existing-window new-window');
 const value = (candidate, options) => options.has(candidate) ? candidate : undefined;
 const number = candidate => Number.isFinite(candidate) ? candidate : undefined;
 const flag = candidate => typeof candidate === 'boolean' ? candidate : undefined;
@@ -107,6 +108,7 @@ function cursorDetails(cursor) {
 
 function responseDetails(result, native) {
   const frame = native?.target?.frame;
+  const crossing = value(native?.order?.crossing ?? result?.windowOrderChange, windowCrossings);
   return {
     helperPID: number(native?.helperPID),
     rendererAccessibility: value(native?.rendererAccessibility, rendererStates),
@@ -117,7 +119,10 @@ function responseDetails(result, native) {
       bundleId: match(native.target.bundleId, /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9_-]+){1,12}$/),
       frame: frame ? pick(frame, ['x', 'y', 'width', 'height'], number) : undefined
     } : undefined,
-    order: native?.order ? pick(native.order, ['beforeIndex', 'afterIndex', 'beforeForegroundPID', 'afterForegroundPID'], number) : undefined,
+    order: native?.order || crossing ? {
+      ...pick(native?.order, ['beforeIndex', 'afterIndex', 'beforeForegroundPID', 'afterForegroundPID'], number),
+      crossing
+    } : undefined,
     focus: focusDetails(native?.focus ?? result?.inputFocusObservation ?? (result?.inputFocus ? { after: result.inputFocus } : undefined)),
     cursor: cursorDetails(native?.cursor ?? (result?.visibilityReason ? result : undefined)),
     permissions: result?.permissions ? pick(result.permissions, ['accessibility', 'screenRecording'], flag) : undefined,

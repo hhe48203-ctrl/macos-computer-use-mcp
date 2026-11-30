@@ -2,8 +2,9 @@ import Foundation
 
 typealias NormalWindowOrder = [(id: Int, pid: pid_t)]
 
-enum BackgroundWindowCrossing: Equatable {
-    case existingWindow, newWindow
+enum BackgroundWindowCrossing: String {
+    case existingWindow = "existing-window"
+    case newWindow = "new-window"
 }
 
 func backgroundWindowCrossing(pid: pid_t, windowId: Int, before: NormalWindowOrder, after: NormalWindowOrder) -> BackgroundWindowCrossing? {

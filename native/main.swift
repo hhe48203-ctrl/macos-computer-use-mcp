@@ -57,6 +57,7 @@ struct Snapshot {
     var cursorTracksPointer=false
     var shuttingDown=false
     var operationDiagnostics: Object?
+    var operationWindowCrossing: BackgroundWindowCrossing?
     var lastDiscordAXRequest: (pid: pid_t, launch: Date?, time: TimeInterval)?
     let allowed: Set<String>?
     let clipboardEnabled: Bool
@@ -798,22 +799,31 @@ DispatchQueue.global(qos: .userInitiated).async {
                 response["id"] = request["id"] ?? NSNull()
                 let method = try string(request, "method")
                 if request["diagnostics"] as? Bool == true { desktop.operationDiagnostics = ["dispatchAttempted": false, "helperPID": Int(getpid())] }
-                let result = try await desktop.handle(method, request["params"] as? Object ?? [:])
+                var result = try await desktop.handle(method, request["params"] as? Object ?? [:])
                 // Allow the receiving app's event loop to consume ordinary input.
                 // This is bounded delivery grace, not a claim that async UI/network work settled.
                 if ["click", "key", "type_text", "scroll", "drag", "ax_action", "select_text", "focus"].contains(method) {
                     try await Task.sleep(nanoseconds: 80_000_000)
                 }
+                if let crossing = desktop.operationWindowCrossing {
+                    result["windowOrderChange"] = crossing.rawValue
+                }
                 response["result"] = result
             } catch let e as BridgeError { response["error"] = ["code": e.code, "message": e.message] }
             catch { response["error"] = ["code": "NATIVE_ERROR", "message": error.localizedDescription] }
             if var diagnostics = desktop.operationDiagnostics {
+                if let crossing = desktop.operationWindowCrossing {
+                    var order = diagnostics["order"] as? Object ?? [:]
+                    order["crossing"] = crossing.rawValue
+                    diagnostics["order"] = order
+                }
                 let cursor = desktop.agentCursor.state
                 let keys = ["enabled", "visible", "moving", "targetPID", "targetWindowId", "occluderCount", "relative", "sequence", "visibilityMode", "visibilityReason"]
                 diagnostics["cursor"] = cursor.filter { keys.contains($0.key) }
                 if JSONSerialization.isValidJSONObject(diagnostics) { response["diagnostics"] = diagnostics }
                 desktop.operationDiagnostics = nil
             }
+            desktop.operationWindowCrossing = nil
             do {
                 let data = try JSONSerialization.data(withJSONObject: response, options: [.sortedKeys])
                 FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))

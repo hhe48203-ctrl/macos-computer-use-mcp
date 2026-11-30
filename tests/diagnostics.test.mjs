@@ -27,6 +27,28 @@ test('logging is disabled without a setting and sends no diagnostic request', as
   }), 'original result');
 });
 
+test('logging records a crossing on a successful operation and filters invalid values', async t => {
+  const path = directory(t);
+  const log = createDiagnostics({ directory: path });
+  for (const [windowOrderChange, order] of [
+    ['existing-window', {crossing:'existing-window', beforeIndex:2, afterIndex:1}],
+    ['new-window', undefined],
+    ['PRIVATE_UNRECOGNIZED_VALUE', undefined]
+  ]) {
+    const result = {ok:true, windowOrderChange};
+    assert.deepEqual(await traceNative(log, {}, 'click', {}, async ({onDiagnostics}) => {
+      if (order) onDiagnostics({order});
+      return result;
+    }), result);
+  }
+  const finishes = readLogs(path).filter(row => row.event === 'operation.finish');
+  assert.equal(finishes[0].outcome, 'ok');
+  assert.deepEqual(finishes[0].response.order, {crossing:'existing-window', beforeIndex:2, afterIndex:1});
+  assert.deepEqual(finishes[1].response.order, {crossing:'new-window'});
+  assert.equal(finishes[2].response.order, undefined);
+  assert.doesNotMatch(JSON.stringify(finishes), /PRIVATE_/);
+});
+
 test('the REPL links operation failures and native metadata without logging content', async t => {
   const path = directory(t);
   const executable = join(path, 'fixture');

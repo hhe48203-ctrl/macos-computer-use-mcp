@@ -102,7 +102,7 @@ let replacement=await app.reconnect({pid:789,windowId:1011});
 
 对非前台窗口，若 `drag` 的起点命中具有可写 `AXSelectedRows` 的原生表格普通行，或命中该行旁一个逻辑点宽的滚动区边框，调用会在发送鼠标事件前返回 `BACKGROUND_NATIVE_ROW_DRAG_UNSUPPORTED`。AppKit 拖放跟踪可能在拖影出现前夺取键盘焦点，从边框开始拖动也可能让窗口升层。若应用提供移动行的控件，可通过该控件操作。
 
-拖动过程中，驱动在每个移动事件前检查窗口层级。检测到层级变化后，停止发送移动事件，并尝试向原目标释放鼠标按钮。重试前应重新观察当前状态。
+拖动过程中，驱动在每个移动事件前检查焦点和目标位置、尺寸。焦点或目标几何异常会停止移动，并尝试向原目标释放鼠标按钮。拖动完成后可在结果里看到检测到的升层。
 
 修饰键点击示例：`await app.click([200,400],{key:'super+shift',durationMs:250})`。key 仅接受 cmd/command/meta/super、shift、ctrl/control、alt/option，以 `+` 连接；支持坐标和最新元素索引。修饰键或时长选项强制后台事件，`strategy:'ax'` 会拒绝，auto 会选择 event。真实 Command 标志保留给目标，路由临时添加的 Command 仅在未请求时移除。
 
@@ -162,13 +162,13 @@ await cua.getScreenshot({
 
 真实事件策略与局部AppKit激活是两回事。pi setup默认设置 `CU_EXPERIMENTAL_APPKIT_FOCUS=0`，`--background-events` 不再开启它；只有 `--experimental-appkit-focus` 才明确开启。`cua.status().background.appKitFocusPolicy` 报告所选策略。
 
-`BACKGROUND_WINDOW_REORDERED` 表示目标应用的已有普通窗口越过了另一应用的窗口，或新出现的普通窗口越过了原本盖在操作目标上方的窗口。普通 `AXPress` 元数据可能不包含应用将打开 sheet 的信息。这种情况下，收到错误时对话框可能已经打开，应先观察当前窗口再继续操作。
+后台操作成功时，若目标应用的已有普通窗口越过了另一应用的窗口，结果会返回 `windowOrderChange: "existing-window"`。若新出现的普通窗口越过原本盖住操作目标的窗口，则返回 `"new-window"`。只有观测到升层才有此字段。继续操作前，用最新观察确认是否打开了对话框，或窗口位置、尺寸是否改变。
 
 后台预检识别到关闭的原生 AppKit 下拉框时，会拒绝打开菜单或按首字母选值，返回 `BACKGROUND_POPUP_UNSUPPORTED`。支持首字母选值的 Chromium 网页控件取得应用内 AX 焦点后仍可接收可打印按键。对已观察到的 GnuCash 英文 Reconcile 工具栏按钮及工具栏溢出入口，后台点击会在投递前返回 `BACKGROUND_GNUCASH_DIALOG_UNSUPPORTED`。检查使用精确窗口的 OCR，覆盖已测量的图标加文字工具栏布局。其他布局和对话框命令仍需独立验证。
 
-`BACKGROUND_APP_ACTIVATED` 表示目标应用在后台操作期间来到前台。`BACKGROUND_WINDOW_REORDERED` 表示目标窗口跨过了其他应用的窗口。应用可能已收到输入。先暂停输入并重新观察，仅允许后台操作的任务应在确认目标恢复预期窗口位置后继续。
+`BACKGROUND_APP_ACTIVATED` 表示目标应用在后台操作期间来到前台。收到激活或焦点错误后，先暂停输入并重新观察，因为应用可能已收到输入。旧版 helper 也可能在投递后返回 `BACKGROUND_WINDOW_REORDERED` 错误。
 
-Google Chrome 和 Discord 的后台点击通过 AX 动作完成。如果自动点击没有对应的语义动作，或请求显式要求指针点击或拖动，helper 会在发送鼠标按键事件前返回 `BACKGROUND_CHROME_POINTER_UNSUPPORTED` 或 `BACKGROUND_DISCORD_POINTER_UNSUPPORTED`。优先使用最新 AX 快照中的索引调用 `click(index,{strategy:'ax'})`。控件公开 `AXScrollToVisible` 时，可用 `performSecondaryAction(index,'scrollToVisible')` 将它滚动到可见区域。
+Google Chrome 和 Discord 与其他应用使用相同的后台指针规则。自动点击优先使用 AX 动作，输入策略允许时可回退到指针事件。显式指针点击和拖动也遵守同一策略。控件公开 `AXScrollToVisible` 时，可用 `performSecondaryAction(index,'scrollToVisible')` 将它滚动到可见区域。
 
 Discord 初次完整观察仅返回原生窗口框架时，helper 会通过 Electron 文档公开的 `AXManualAccessibility` 属性请求渲染器辅助功能树，并核验同一个窗口后刷新观察。该请求使用现有的 macOS 辅助功能授权。如果渲染器仍在加载控件，选频道前请再观察一次。 [Electron 辅助功能文档](https://www.electronjs.org/docs/latest/tutorial/accessibility#within-third-party-software)
 

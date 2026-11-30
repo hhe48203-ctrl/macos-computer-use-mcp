@@ -36,7 +36,11 @@ export function createScopedRequest(request, targets, reject = message => { thro
           });
         }
       }
-      return await request(method, params, options);
+      const result = await request(method, params, options);
+      if (result.windowOrderChange) {
+        reportIsolation({code:'BACKGROUND_WINDOW_REORDERED',method,windowOrderChange:result.windowOrderChange});
+      }
+      return result;
     } catch (error) {
       if (focusIsolationErrors.has(error?.code)) inputStopped = true;
       if (isolationErrors.has(error?.code)) reportIsolation({code:error.code,method});

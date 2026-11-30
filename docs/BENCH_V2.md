@@ -52,7 +52,7 @@ The baseline and targeted repair results are tracked separately. [Bench v2 failu
 
 When Pi ends a trial with OpenAI's usage-limit error, the runner records `agent.provider_usage_limit: true`, saves the attempt without a score, and stops the schedule. Resume the saved summary after quota is available.
 
-`driver_isolation` lists isolation errors observed by the native driver, including crossings between existing background windows. The same events are saved in `driver-isolation.jsonl` when present. Each record contains the error code and native operation. The A22 score continues to use the pinned sentinel measurements.
+`driver_isolation` lists native isolation errors and observed background window crossings. The same events are saved in `driver-isolation.jsonl` when present. Each record contains the code and native operation. A crossing recorded after a successful operation also includes `windowOrderChange`. The A22 score continues to use the pinned sentinel measurements.
 
 Public-API-only background trials check the original witness's foreground and system AX focus before each input. The native helper requires the same witness when it starts the operation and rechecks focus near delivery. After a reported focus loss or a missing witness focus sample, further input returns `BENCH_WITNESS_FOCUS_CHANGED`. Read-only observations remain available. This stops later actions if an app has raised itself or taken focus.
 

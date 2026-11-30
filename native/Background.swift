@@ -777,39 +777,22 @@ struct HeldBackgroundMouse {
         }
     }
 
-    func requireBackgroundPointerButtons(_ application: NSRunningApplication) throws {
-        let (app, code, route): (String, String, String)
-        switch application.bundleIdentifier {
-        case "com.google.Chrome":
-            (app, code, route) = ("Chrome", "BACKGROUND_CHROME_POINTER_UNSUPPORTED", "chrome-pointer-refused")
-        case "com.hnc.Discord":
-            (app, code, route) = ("Discord", "BACKGROUND_DISCORD_POINTER_UNSUPPORTED", "discord-pointer-refused")
-        default:
-            return
-        }
-        operationDiagnostics?["route"] = route
-        throw BridgeError(code, "\(app) can raise its window when it receives background mouse-button events. No input was sent. For a click, observe the actual control and use its current AX index with strategy:ax.")
-    }
-
     func assertBackgroundIsolation(_ pid:pid_t,_ wid:CGWindowID,_ orderBefore:NormalWindowOrder,_ foregroundBefore:pid_t?) throws {
         let foregroundAfter = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if foregroundBefore != pid, foregroundAfter == pid {
             operationDiagnostics?["order"] = ["beforeForegroundPID": Int(foregroundBefore ?? 0), "afterForegroundPID": Int(pid)]
             throw BridgeError("BACKGROUND_APP_ACTIVATED", "The target app became foreground during a background action. Input may already have taken effect. Pause input, re-observe, and confirm the target is in the background before resuming background work.")
         }
+        guard operationWindowCrossing == nil || operationDiagnostics != nil else { return }
         let orderAfter = backgroundWindowOrder()
         if operationDiagnostics != nil {
             operationDiagnostics?["order"] = ["beforeIndex": orderBefore.firstIndex { $0.id == Int(wid) } ?? -1,
                 "afterIndex": orderAfter.firstIndex { $0.id == Int(wid) } ?? -1,
                 "beforeForegroundPID": Int(foregroundBefore ?? 0), "afterForegroundPID": Int(foregroundAfter ?? 0)]
         }
-        switch backgroundWindowCrossing(pid: pid, windowId: Int(wid), before: orderBefore, after: orderAfter) {
-        case .existingWindow:
-            throw BridgeError("BACKGROUND_WINDOW_REORDERED", "An existing target window crossed another application's window. Observe before retrying.")
-        case .newWindow:
-            throw BridgeError("BACKGROUND_WINDOW_REORDERED", "A newly visible target window crossed an existing window above the action's target. Observe before retrying.")
-        case nil:
-            break
+        // Retain the first crossing even if the windows return to their initial order.
+        if operationWindowCrossing == nil {
+            operationWindowCrossing = backgroundWindowCrossing(pid: pid, windowId: Int(wid), before: orderBefore, after: orderAfter)
         }
     }
     func background(_ method: String, _ input: Object) async throws -> Object {
@@ -844,9 +827,6 @@ struct HeldBackgroundMouse {
             try await checkGnuCashToolbar(application, p, frame, try point(p, frame))
         }
         let scopedInput = p["strategy"] as? String == "appkit" ? ScopedAppKitInput(rawValue: method) : nil
-        if method == "drag" || (method == "click" && (p["strategy"] as? String == "event" || scopedInput == .click)) {
-            try requireBackgroundPointerButtons(application)
-        }
         if SystemInputFocus.publicAPIOnly && (scopedInput != nil || method == "scroll" ||
             (method == "click" && p["strategy"] as? String == "event") ||
             (method == "type_text" && p["visualCheck"] != nil)) {
@@ -937,7 +917,6 @@ struct HeldBackgroundMouse {
                 }
             }
             guard strategy != "ax" else {throw BridgeError("BACKGROUND_CLICK_UNSUPPORTED","No semantic click equivalent at this target; no event was sent")}
-            try requireBackgroundPointerButtons(application)
             guard !SystemInputFocus.publicAPIOnly else {
                 throw BridgeError("BACKGROUND_PUBLIC_API_UNSUPPORTED", "No semantic background click is available here. Public-API-only mode disables the raw pointer route. No input was sent.")
             }
@@ -994,8 +973,8 @@ struct HeldBackgroundMouse {
             let interval=UInt64(duration/Double(dragSteps+1)*1e9)
             try backgroundMouse(.leftMouseDown,from,.left,1,pid,wid,frame,pointerDelivery)
             // AppKit can react to mouse-down before it receives any motion.
-            // Give that response time to arrive and check stacking before
-            // sending each motion. The existing cleanup releases on error.
+            // Give that response time to arrive, then validate focus and
+            // geometry before each motion. Cleanup releases on error.
             try await Task.sleep(nanoseconds:interval)
             var last=from
             for i in 1...dragSteps {

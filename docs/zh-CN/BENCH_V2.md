@@ -52,7 +52,7 @@ npm run bench:v2 -- --run --tasks v2 --condition both --runs 5 --allow-multi-app
 
 Pi 因 OpenAI 额度耗尽结束一轮时，运行器记录 `agent.provider_usage_limit: true`，保存未计分的尝试并停止后续轮次。额度恢复后可从保存的汇总报告续跑。
 
-`driver_isolation` 列出原生驱动观察到的隔离错误，包括已有后台窗口之间的顺序交叉。有事件时也会写入 `driver-isolation.jsonl`。每条记录包含错误代码和原生操作。A22 仍按锁定版哨兵的测量计分。
+`driver_isolation` 列出原生隔离错误和观测到的后台窗口升层。有事件时也会写入 `driver-isolation.jsonl`。每条记录包含事件代码和原生操作。成功操作的升层记录还包含 `windowOrderChange`。A22 仍按锁定版哨兵的测量计分。
 
 仅公开 API 的后台试验会在每次输入前检查初始哨兵的前台状态与系统 AX 焦点。原生 helper 在开始操作时也要求焦点仍属于同一哨兵，并在投递前再次检查。驱动报告失焦或无法确认哨兵焦点后，后续输入均返回 `BENCH_WITNESS_FOCUS_CHANGED`，仍可进行只读观察。应用自行升层并夺取焦点时，该规则可停止后续动作。
 
