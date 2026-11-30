@@ -778,10 +778,17 @@ struct HeldBackgroundMouse {
     }
 
     func requireBackgroundPointerButtons(_ application: NSRunningApplication) throws {
-        guard application.bundleIdentifier != "com.google.Chrome" else {
-            operationDiagnostics?["route"] = "chrome-pointer-refused"
-            throw BridgeError("BACKGROUND_CHROME_POINTER_UNSUPPORTED", "Chrome can raise its window when it receives background mouse-button events. No input was sent. For a click, observe the actual control and use its current AX index with strategy:ax.")
+        let (app, code, route): (String, String, String)
+        switch application.bundleIdentifier {
+        case "com.google.Chrome":
+            (app, code, route) = ("Chrome", "BACKGROUND_CHROME_POINTER_UNSUPPORTED", "chrome-pointer-refused")
+        case "com.hnc.Discord":
+            (app, code, route) = ("Discord", "BACKGROUND_DISCORD_POINTER_UNSUPPORTED", "discord-pointer-refused")
+        default:
+            return
         }
+        operationDiagnostics?["route"] = route
+        throw BridgeError(code, "\(app) can raise its window when it receives background mouse-button events. No input was sent. For a click, observe the actual control and use its current AX index with strategy:ax.")
     }
 
     func assertBackgroundIsolation(_ pid:pid_t,_ wid:CGWindowID,_ orderBefore:NormalWindowOrder,_ foregroundBefore:pid_t?) throws {

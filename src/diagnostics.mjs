@@ -5,7 +5,7 @@ import { tools } from './tools.mjs';
 
 const methods = new Set([...tools.map(tool => tool.method), 'cursor', 'cursor_state', 'cursor_hide']);
 const choices = values => new Set(values.split(' '));
-const routes = choices('ax-press ax-table ax-tab ax-action ax-selection ax-text ax-key-selection unicode-event visual-text pointer-click pointer-scroll pointer-drag process-key foreground-focus chrome-pointer-refused');
+const routes = choices('ax-press ax-table ax-tab ax-action ax-selection ax-text ax-key-selection unicode-event visual-text pointer-click pointer-scroll pointer-drag process-key foreground-focus chrome-pointer-refused discord-pointer-refused');
 const scriptErrors = choices('Error ReferenceError SyntaxError TypeError RangeError EvalError URIError AggregateError CANCELLED JS_TIMEOUT SESSION_CHANGED OUTPUT_LIMIT REPL_RESET REPL_CLOSED WORKER_ERROR WORKER_EXITED');
 const lifecycleErrors = /^[A-Z][A-Z0-9_]{0,63}$/;
 const elementPattern = /^e\d{1,6}$/;

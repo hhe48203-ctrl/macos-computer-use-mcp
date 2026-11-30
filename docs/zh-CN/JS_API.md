@@ -168,7 +168,7 @@ await cua.getScreenshot({
 
 `BACKGROUND_APP_ACTIVATED` 表示目标应用在后台操作期间来到前台。`BACKGROUND_WINDOW_REORDERED` 表示目标窗口跨过了其他应用的窗口。应用可能已收到输入。先暂停输入并重新观察，仅允许后台操作的任务应在确认目标恢复预期窗口位置后继续。
 
-Google Chrome 的后台点击通过 AX 动作完成。如果点击没有对应的语义动作，或请求显式要求指针点击或拖动，helper 会在发送鼠标按键事件前返回 `BACKGROUND_CHROME_POINTER_UNSUPPORTED`。优先使用最新 AX 快照中的索引调用 `click(index,{strategy:'ax'})`。控件公开 `AXScrollToVisible` 时，可用 `performSecondaryAction(index,'scrollToVisible')` 将它滚动到可见区域。
+Google Chrome 和 Discord 的后台点击通过 AX 动作完成。如果自动点击没有对应的语义动作，或请求显式要求指针点击或拖动，helper 会在发送鼠标按键事件前返回 `BACKGROUND_CHROME_POINTER_UNSUPPORTED` 或 `BACKGROUND_DISCORD_POINTER_UNSUPPORTED`。优先使用最新 AX 快照中的索引调用 `click(index,{strategy:'ax'})`。控件公开 `AXScrollToVisible` 时，可用 `performSecondaryAction(index,'scrollToVisible')` 将它滚动到可见区域。
 
 启动服务时设置 `CU_PUBLIC_API_ONLY=1`，将驱动限制在有文档的 macOS API。后台点击需要 AX 语义路径。后台指针事件和实验性 AppKit 准备返回 `BACKGROUND_PUBLIC_API_UNSUPPORTED`。显式后台 `showMenu` 会在投递前拒绝，因为原生菜单可能干扰前台会话。进程定向按键要求目标窗口与应用内 AX 焦点一致。驱动采样前台应用和系统 AX 焦点，此模式无法查询实际键盘接收进程，因此 `keyboardFocusResolved` 为 `false`。
 
