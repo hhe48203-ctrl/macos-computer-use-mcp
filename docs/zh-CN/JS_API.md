@@ -88,7 +88,9 @@ let replacement=await app.reconnect({pid:789,windowId:1011});
 
 后台 AX 字段取得焦点后，可用 `typeText(newText,{target:index,replaceAll:oldText})` 传入最新索引及观察到的完整原值。驱动会先核对当前值，再替换并回读文字。原值已变化时返回 `STALE_TEXT_VALUE`。后续提交或保存仍需重新观察应用来确认结果。
 
-如果已确认的后台窗口中，编辑器可见但 AX 未提供该控件，先聚焦编辑器，再调用 `typeText(text,{strategy:'event',visualCheck:{before,region}})`。`before` 取自 `app.ocr()` 回读的完整原行。`region` 为窗口内逻辑点矩形 `{x,y,width,height}`，需容纳完整的原行和新行。驱动确认原行唯一，并通过 OCR 确认该区域显示所请求的新行。两个字符串均须为 1–160 个 UTF-16 单元的单行文字。返回的 `visualVerified` 表示该区域的显示文字已核对。提交前检查目标编辑器，保存后再确认文件结果。遇到 `STALE_VISUAL_TEXT` 或 `TEXT_VERIFICATION_FAILED` 时先刷新观察。
+观察 macOS 上已安装的 Google Chrome 网页应用时，helper 读取目标应用进程的公开 AX 角色以请求网页辅助功能树。若首次扫描只有窗口控件，先刷新完整树，再寻找可编辑字段。 [Chromium 应用进程实现](https://github.com/chromium/chromium/blob/main/chrome/app_shim/app_shim_application.mm)
+
+如果编辑器可见、已显示一行非空文字且 AX 未提供该控件，先聚焦编辑器，再调用 `typeText(text,{strategy:'event',visualCheck:{before,region}})`。`before` 取自 `app.ocr()` 回读的完整原行。`region` 为窗口内逻辑点矩形 `{x,y,width,height}`，需容纳完整的原行和新行。驱动确认原行唯一，并通过 OCR 确认该区域显示所请求的新行。两个字符串均须为 1–160 个 UTF-16 单元的单行文字。返回的 `visualVerified` 表示该区域的显示文字已核对。提交前检查目标编辑器，保存后再确认文件结果。遇到 `STALE_VISUAL_TEXT` 或 `TEXT_VERIFICATION_FAILED` 时先刷新观察。
 
 普通后台元素点击在目标是可观察的表格行或行文本、没有 `AXPress` 时，可用表格可写的 `AXSelectedRows`。`selectionOutcome:"dialogOpened"` 表示出现了附属弹窗，应读取新的 AX 树后再操作弹窗按钮。
 

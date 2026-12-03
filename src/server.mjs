@@ -28,7 +28,7 @@ export function createServer(bridge = defaultBridge(), {validateCode, diagnostic
     catch(error) { return { isError:true, content:[{type:'text',text:JSON.stringify({error:{code:error.code??'INTERNAL_ERROR',message:error.message}})}] }; }
   };
   server.registerTool('js', {
-    description:'Run JavaScript in a persistent Node REPL with cua and nodeRepl. Top-level await and var/let/const/app objects persist. Documentation and observations display automatically. Use nodeRepl.write(value) for text and nodeRepl.emitImage(bytes) for rich images. Await desktop operations. Timeout or cancellation clears the session and stops native input.',
+    description:'Run JavaScript in a persistent Node REPL with cua and nodeRepl. Start with await cua.getState() to list apps and windows and read the API. Top-level await and var/let/const/app objects persist. Documentation and observations display automatically. Use nodeRepl.write(value) for text and nodeRepl.emitImage(bytes) for rich images. Await desktop operations. Timeout or cancellation clears the session and stops native input.',
     inputSchema:z.object({code:z.string().min(1).max(200000),timeout_ms:z.number().int().min(100).max(120000).default(30000),title:z.string().max(200).optional()}).strict(),
     annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}
   },protect((args,extra)=>{
