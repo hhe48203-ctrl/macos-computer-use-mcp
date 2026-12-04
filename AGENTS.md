@@ -10,6 +10,34 @@
 - Use `npm run doctor` to inspect the built helper and its macOS permissions. For desktop behavior, choose the relevant `npm run test:*` command from [the README](README.md#development-validation-and-license). Use owned fixtures and run desktop tests one at a time on an unlocked, authorized desktop. Benchmarks and human trials need a reserved desktop.
 - Report the checks run and any coverage gaps. Offscreen tests, live desktop tests, and human concurrent-use trials each cover different behavior. Verify actual release archives using [the release evidence guide](docs/VALIDATION.md).
 
+## Reporting
+
+- Lead with the result in one or two sentences, then the evidence. If it works, say so; if it does not, say that first.
+- Write plainly: short sentences, common words, one idea per line. Introduce a term once, then keep using it.
+- Give numbers and observed behavior instead of adjectives. Drop "comprehensive", "robust" and "seamless" — they carry no information.
+- Never stack nouns. Two in a row is fine; three or more (`native bridge request serialization lifecycle`) makes the reader parse a puzzle. Turn one of them into a verb: `the helper handles one request at a time`.
+- Add a short example whenever the reader would otherwise have to imagine the change: a before/after, a command, a two-line snippet.
+- State what you did not check. `Not tested: multiple displays` belongs in the result, not in a footnote.
+- Match the length to the question. A one-line question gets a few lines, not a report.
+
+Example:
+
+```text
+Bad:
+  Implemented a comprehensive fix for the coordinate subsystem; all checks green.
+  Also verified the background event delivery isolation guard behavior.
+
+Good:
+  Point vs pixel was ambiguous: click([120, 90]) hit different places depending on
+  whether a screenshot had just been taken.
+
+    before  the same call could land in two different spots
+    after   every call reports the unit it actually used
+
+  Changed src/cua.mjs. 57 tests pass. Not tested: multiple displays.
+  The guard that checks background events were delivered now runs in that test too.
+```
+
 ## Code map and invariants
 
 - `src/server.mjs` exposes `js` and `js_reset` over MCP stdio. Keep stdout reserved for protocol traffic. With `CU_BROKER_URL` it uses `RemoteBridge`; otherwise it uses local `Bridge`.
