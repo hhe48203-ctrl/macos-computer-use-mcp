@@ -119,8 +119,14 @@ export async function runE2e(test, driver, fixture) {
     return driver.evaluate(`app.performSecondaryAction(${await locate(id)}, 'focus')`);
   };
   const typeInto = async (id, text) => {
-    if (!px && background) return driver.type(text, { target: await locate(id) });
     await focusField(id);
+    if (!px && background) {
+      const { index } = await waitFor(async () => {
+        const current = await driver.element(...labels[id]);
+        return current.focused && current;
+      }, `Background AX focus was not confirmed for ${id}`, 1500);
+      return driver.type(text, { target: index });
+    }
     return driver.type(text, { strategy: 'event' });
   };
   const expect = (predicate, message) => waitFor(() => predicate(fixture.journal()), message, 1800);

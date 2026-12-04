@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { actionNames, e2eCatalog, hostNames, selectCases } from '../scripts/bench-compat/matrix.mjs';
 import { serveFixture } from '../scripts/bench-compat/fixture-server.mjs';
+import { runE2e } from '../scripts/bench-compat/driver.mjs';
 
 test('compatibility matrix enumerates the full 40-cell macOS catalog per shared host', () => {
   const catalog = e2eCatalog();
@@ -40,4 +41,25 @@ test('the shared fixture reports state over its own loopback journal', async () 
   } finally {
     await fixture.close();
   }
+});
+
+test('background AX typing focuses the field and uses a fresh observed index', async () => {
+  const calls = [];
+  const journal = { 'number-input': { value: '42' } };
+  const driver = {
+    async element(name) {
+      assert.equal(name, 'txt-input');
+      calls.push('observe');
+      return calls.length === 1 ? { index: 4 } : { index: 8, focused: true };
+    },
+    async evaluate(code) { calls.push(code); },
+    async type(text, options) {
+      assert.deepEqual(options, { target: 8 });
+      calls.push('type');
+      journal['lbl-input-mirror'] = { text: 'mirror=' + text };
+    }
+  };
+  const testCase = e2eCatalog().find(entry => entry.id === 'electron-type-text-ax-background');
+  assert.equal(await runE2e(testCase, driver, { journal: () => journal }), true);
+  assert.deepEqual(calls, ['observe', "app.performSecondaryAction(4, 'focus')", 'observe', 'type']);
 });
