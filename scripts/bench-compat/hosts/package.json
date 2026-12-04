@@ -1,0 +1,9 @@
+{
+  "name": "macos-computer-use-compat-hosts",
+  "private": true,
+  "devDependencies": {
+    "@iconify-json/mdi": "1.2.3",
+    "@tailwindcss/browser": "4.1.18",
+    "electron": "39.8.5"
+  }
+}

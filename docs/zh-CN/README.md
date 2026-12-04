@@ -161,6 +161,8 @@ trycua 的 [Cua Driver Bench 文章](https://cua.ai/blog/cua-driver-bench)仍把
 
 `npm run bench:v2` 输出锁定版本的 Cua Driver Bench v2 计划，使用 Pi 和 `openai-codex/gpt-6.1-terra`。加 `--run` 才启动桌面试验。同种子结果见[基准测试](#基准测试)。安装说明见 [Benchmark 安装与结果说明](BENCH_V2.md)。
 
+`npm run bench:compat` 列出 68 个 Cua Bench Basic 变体和 120 个共享驱动 E2E 用例。准备、筛选和实机证据见[兼容性测试说明](BENCH_COMPAT.md)。
+
 ```sh
 npm run test:desktop
 npm run test:cursor

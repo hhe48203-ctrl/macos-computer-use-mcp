@@ -161,6 +161,8 @@ Start with [the contributor guide](AGENTS.md). Run `npm run check` for lint and 
 
 `npm run bench:v2` prints the pinned Cua Driver Bench v2 plan for Pi and `openai-codex/gpt-6.1-terra`. The `--run` option starts desktop trials. Same-seed results are in [Benchmark](#benchmark). Setup is in [Benchmark setup](docs/BENCH_V2.md).
 
+`npm run bench:compat` lists the 68 Cua Bench Basic variants and 120 shared driver E2E cases. See [compatibility benchmark setup](docs/BENCH_COMPAT.md) for preparation, filters and desktop evidence.
+
 ```sh
 npm run test:desktop
 npm run test:cursor

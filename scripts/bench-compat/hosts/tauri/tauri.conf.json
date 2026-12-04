@@ -1,0 +1,7 @@
+{
+  "productName": "CUA Compatibility Tauri",
+  "version": "0.1.0",
+  "identifier": "io.local.computeruse.compat-tauri",
+  "app": { "windows": [] },
+  "bundle": { "active": false }
+}

@@ -6,3 +6,5 @@ artifacts/*
 !artifacts/.gitkeep
 .pi/
 .DS_Store
+/scripts/bench-compat/hosts/tauri/gen/
+/scripts/bench-compat/hosts/tauri/target/
