@@ -21,14 +21,15 @@ const args = parseArgs({ options: {
   help: { type: 'boolean' }, run: { type: 'boolean' }, prepare: { type: 'boolean' },
   suite: { type: 'string', default: 'all' }, host: { type: 'string' },
   match: { type: 'string' }, delivery: { type: 'string' }, limit: { type: 'string' },
-  out: { type: 'string' }
+  out: { type: 'string' }, resume: { type: 'string' }
 } }).values;
 
 if (args.help) {
-  console.log('npm run bench:compat -- [--prepare | --run] [--suite all|basic|e2e] [--host electron,tauri,wkwebview] [--match REGEXP] [--delivery background|foreground] [--limit N] [--out DIR]');
+  console.log('npm run bench:compat -- [--prepare | --run] [--suite all|basic|e2e] [--host electron,tauri,wkwebview] [--match REGEXP] [--delivery background|foreground] [--limit N] [--out DIR | --resume SUMMARY_JSON]');
   process.exit(0);
 }
 assert(!(args.run && args.prepare), 'Select either --prepare or --run');
+assert(!args.resume || (args.run && !args.out), '--resume requires --run and replaces --out');
 assert(['all', 'basic', 'e2e'].includes(args.suite), 'Invalid --suite');
 assert(!args.delivery || ['background', 'foreground'].includes(args.delivery), 'Invalid --delivery');
 const hosts = args.host && new Set(args.host.split(','));
@@ -54,15 +55,33 @@ if (!args.run && !args.prepare) {
 }
 
 async function run() {
-  const directory = args.out
+  const directory = args.resume ? path.dirname(path.resolve(args.resume)) : args.out
     ? path.resolve(args.out)
     : path.join(root, 'artifacts', 'bench-compat-' + Date.now());
-  await mkdir(path.dirname(directory), { recursive: true });
-  await mkdir(directory);
-  const results = [];
-  const report = { upstreamCommit, commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+  if (!args.resume) {
+    await mkdir(path.dirname(directory), { recursive: true });
+    await mkdir(directory);
+  }
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const report = args.resume ? JSON.parse(await readFile(args.resume, 'utf8')) : { upstreamCommit, commit,
     system: { platform: process.platform, release: os.release(), node: process.versions.node },
-    planned: cases.length, results };
+    planned: cases.length, results: [] };
+  const results = report.results;
+  const plan = cases.map(test => test.id);
+  if (args.resume) {
+    assert(report.upstreamCommit === upstreamCommit && report.planned === cases.length &&
+      results.every((result, i) => result.id === plan[i]) &&
+      (report.plan ? JSON.stringify(report.plan) === JSON.stringify(plan) : cases.length === 188),
+      'Resume requires the same complete plan and prior results in plan order');
+    assert.equal(report.system.release, os.release(), 'Resume requires the same macOS build');
+    assert.match(report.commit, /^[0-9a-f]{40}$/);
+    execFileSync('git', ['diff', '--quiet', report.commit, '--', 'src', 'native',
+      'tests/fixtures/cua-compat', 'scripts/bench-compat/hosts', 'scripts/bench-compat/basic.py',
+      'scripts/bench-compat/basic-run.mjs', 'scripts/bench-compat/fixture-server.mjs',
+      'scripts/bench-compat/driver.mjs', 'scripts/bench-compat/matrix.mjs', 'scripts/bench-compat/mcp.mjs'], { cwd: root });
+  }
+  report.plan = plan;
+  report.runnerCommits = [...new Set([...(report.runnerCommits ?? [report.commit]), commit])];
   const save = () => writeFile(path.join(directory, 'summary.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
   const env = { ...process.env, CU_ENABLE_FOREGROUND: '1', CU_ENABLE_CLIPBOARD: '0' };
   delete env.CU_ALLOWED_BUNDLE_IDS;
@@ -79,12 +98,14 @@ async function run() {
     assert(status.permissions?.accessibility && status.permissions?.screenRecording,
       'Accessibility and Screen Recording are both required. Check npm run doctor.');
     report.system.macOS = status.osVersion;
-    if (cases.some(test => test.delivery === 'background')) {
-      witness = await startBackgroundFixture(path.join(directory, 'witness'), { roles: ['cover'], background: false });
+    const remaining = cases.slice(results.length);
+    if (remaining.some(test => test.delivery === 'background')) {
+      const witnessDir = args.resume ? `witness-${Date.now()}` : 'witness';
+      witness = await startBackgroundFixture(path.join(directory, witnessDir), { roles: ['cover'], background: false });
     }
     const shared = basic && cases.every(test => test.suite === 'basic')
       ? null : await readFile(new URL('../../tests/fixtures/cua-compat/e2e.html', import.meta.url), 'utf8');
-    for (const test of cases) {
+    for (const test of remaining) {
       if (interrupted || existsSync(path.join(directory, 'STOP'))) { interrupted = true; break; }
       const result = await runCase(test, observer, witness, shared, directory);
       results.push(result);
@@ -109,10 +130,11 @@ async function run() {
 }
 
 async function runCase(test, observer, witness, shared, output) {
-  const dir = path.join(output, test.id);
+  const evidenceDir = existsSync(path.join(output, test.id)) ? `${test.id}-retry-${Date.now()}` : test.id;
+  const dir = path.join(output, evidenceDir);
   await mkdir(dir);
   const stderr = createWriteStream(path.join(dir, 'host.stderr'), { mode: 0o600 });
-  const result = { ...test, status: 'infrastructure' };
+  const result = { ...test, status: 'infrastructure', evidenceDir };
   const started = performance.now();
   const background = test.delivery === 'background';
   let fixture, host, driver, target, before, witnessBefore;

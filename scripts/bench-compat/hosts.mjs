@@ -74,18 +74,24 @@ export async function launchHost(host, { url, title, width, height, profile, std
   await once(child, 'spawn');
   const exited = once(child, 'exit');
   async function stop() {
-    const killGroup = signal => {
-      try { process.kill(-child.pid, signal); }
-      catch (error) { if (error.code !== 'ESRCH') throw error; }
-    };
-    killGroup('SIGTERM');
-    let timer;
-    try {
-      await Promise.race([exited, delay(2000, undefined, { signal: (timer = new AbortController()).signal })]);
-    } finally {
-      timer?.abort();
-      killGroup('SIGKILL');
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    // Ask the owned process group to stop while its leader is still live.
+    // After it exits, macOS can deny a group signal even though the host is gone.
+    try { process.kill(-child.pid, 'SIGTERM'); }
+    catch (error) {
+      if (!['ESRCH', 'EPERM'].includes(error.code)) throw error;
+      child.kill('SIGTERM');
     }
+    const timer = new AbortController();
+    let stopped;
+    try {
+      stopped = await Promise.race([exited.then(() => true), delay(2000, false, { signal: timer.signal })]);
+    } finally {
+      timer.abort();
+    }
+    if (stopped) return;
+    child.kill('SIGKILL');
+    await exited;
   }
   return { pid: child.pid, stop, child };
 }
