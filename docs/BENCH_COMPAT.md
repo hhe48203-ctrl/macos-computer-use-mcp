@@ -32,4 +32,6 @@ npm run bench:compat -- --run
 
 `--host`, `--delivery`, `--match` and `--limit` filter the plan before preparation or execution. The complete run is serial and needs no model or account. `artifacts/bench-compat-*/summary.json` records pass, fail, interference and infrastructure results. Per-case evidence includes fixture state and MCP results. An observed interference remains visible even if the fixture passed. A failed or interrupted run exits nonzero. These witness checks do not reproduce Bench v2's eight-criterion scoring or a human typing trial.
 
+To pause after the current case, create a `STOP` file in the run directory or press Ctrl+C. Remove the `STOP` file before resuming. Use `--run --resume artifacts/bench-compat-…/summary.json` with the original filters to retain recorded rows and retry an interrupted row in a separate evidence directory. Resume checks the plan, macOS build, fixture and driver sources.
+
 For attribution and source mapping see [the fixture notice](../tests/fixtures/cua-compat/NOTICE.md).

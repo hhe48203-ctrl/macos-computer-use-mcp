@@ -32,4 +32,6 @@ npm run bench:compat -- --run
 
 `--host`、`--delivery`、`--match` 与 `--limit` 在准备或执行前过滤计划。全套串行运行，无需模型和账号。`artifacts/bench-compat-*/summary.json` 记录通过、失败、干扰和环境错误。逐例证据包含夹具状态和 MCP 结果。即使任务成功，观测到的干扰也会记录。失败和中断会返回非零退出码。这些见证检查的覆盖范围与 Bench v2 八项计分和真人并用测试不同。
 
+要在当前用例结束后暂停，可在运行目录中创建 `STOP` 文件，或按 Ctrl+C。续跑前移除 `STOP` 文件。用 `--run --resume artifacts/bench-compat-…/summary.json` 加上原筛选条件续跑，已记录的结果会保留，中断的用例会写入单独的证据目录。续跑时会核对计划、macOS 构建版本、夹具和驱动源码。
+
 上游来源与许可见[夹具说明](../../tests/fixtures/cua-compat/NOTICE.md)。
